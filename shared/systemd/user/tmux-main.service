@@ -12,7 +12,10 @@ RemainAfterExit=yes
 # Starting the server here (not lazily from the first ssh login) also means
 # continuum's restore-from-scratch runs with no client attached, so its
 # kill of the bootstrap session can't boot anyone off.
-ExecStart=/bin/sh -c '/usr/bin/tmux has-session -t =main 2>/dev/null || /usr/bin/tmux new-session -d -s main'
+# continuum's auto-restore runs while the new server loads its config, so it
+# can recreate a saved 'main' before new-session gets there. new-session then
+# fails with "duplicate session"; the final has-session accepts that outcome.
+ExecStart=/bin/sh -c '/usr/bin/tmux has-session -t =main 2>/dev/null || /usr/bin/tmux new-session -d -s main || /usr/bin/tmux has-session -t =main'
 # Never let systemd kill the (shared) tmux server; we only ever add a session.
 KillMode=process
 
