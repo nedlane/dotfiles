@@ -22,6 +22,13 @@ alias eufs="LIBGL_ALWAYS_SOFTWARE=1 ros2 launch eufs_launcher eufs_launcher.laun
 # desktop-specific, hence this overlay rather than the shared rc.)
 alias tsup='tailscale up --reset --ssh --hostname=desktop'
 
+# --- Vercel: two CLI logins side by side ---
+# Each account keeps its own auth in its own global config dir, so neither
+# needs login/logout to switch. Log in once per dir with `vercel-ned login`
+# and `vercel-uqr login`.
+vercel-ned() { npx -y vercel@latest -Q "$HOME/.config/vercel/ned" "$@"; }
+vercel-uqr() { npx -y vercel@latest -Q "$HOME/.config/vercel/uqr" "$@"; }
+
 # --- machine identity (consumed by shared/zsh/zshrc) ---
 # Purple accent; prompt shows the real hostname.
 export DOTFILES_ACCENT=141
