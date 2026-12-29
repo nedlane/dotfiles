@@ -50,6 +50,13 @@ install_shell_tools() {
 
   echo "== tmux tpm =="
   clone https://github.com/tmux-plugins/tpm "$HOME/.config/tmux/plugins/tpm"
+
+  # TPM scans only one level of source-file includes. The host overlay
+  # sources persistence from a second file, so install its plugins here.
+  if grep -Fq 'persist-sessions.tmux' "$DIR/hosts/$host/host.tmux"; then
+    clone https://github.com/tmux-plugins/tmux-resurrect "$HOME/.config/tmux/plugins/tmux-resurrect"
+    clone https://github.com/tmux-plugins/tmux-continuum "$HOME/.config/tmux/plugins/tmux-continuum"
+  fi
 }
 
 install_tmux_plugins() {

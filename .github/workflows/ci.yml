@@ -80,10 +80,18 @@ jobs:
       - name: Validate tmux config
         run: |
           home="$(mktemp -d)"
+          socket="$home/tmux.sock"
+          trap 'tmux -S "$socket" kill-server 2>/dev/null || true; rm -rf "$home"' EXIT
           HOME="$home" XDG_CONFIG_HOME="$home/.config" DOTFILES_DIR="$GITHUB_WORKSPACE" \
-            ./scripts/link.sh minipc >/dev/null
-          HOME="$home" tmux -L dotfiles_ci -f "$home/.config/tmux/tmux.conf" new-session -d -s ci
-          HOME="$home" tmux -L dotfiles_ci kill-server
+            ./scripts/link.sh dev1 >/dev/null
+          # A plugin that stalls must not delay session creation or the host overlay.
+          mkdir -p "$home/.config/tmux/plugins/tpm"
+          printf '#!/bin/sh\nexec sleep 30\n' > "$home/.config/tmux/plugins/tpm/tpm"
+          chmod +x "$home/.config/tmux/plugins/tpm/tpm"
+          HOME="$home" timeout 8 tmux -S "$socket" -f "$home/.config/tmux/tmux.conf" new-session -d -s ci
+          test "$(tmux -S "$socket" show-options -gqv @host_label)" = dev1
+          test "$(tmux -S "$socket" show-options -gqv @host_accent)" = '#cba6f7'
+          tmux -S "$socket" show-options -gqv status-left | grep -Fq '#{@host_label}'
 
   link-platforms:
     name: Linker (${{ matrix.os }})

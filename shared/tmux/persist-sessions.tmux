@@ -9,19 +9,10 @@
 # in its hosts/<host>/host.tmux. The mac laptop deliberately never sources it.
 # (Same shared-but-selectively-deployed pattern as shared/systemd/tmux-main.service.)
 #
-# ORDERING: host overlays are sourced at the very END of tmux.conf — after
-# `run tpm` AND after the hand-rolled status bar. That matters here for two
-# reasons:
-#   1. tpm has already run, so it will NOT auto-source these two plugins; we load
-#      them by hand below (guarded so a not-yet-installed plugin is a no-op on a
-#      fresh box — `setup.sh` installs them on next run via tpm).
-#   2. continuum drives its auto-save by injecting #(continuum_save.sh) into
-#      status-right. Loading it HERE, after our custom status-right is set, means
-#      the hook lands on the final bar instead of being clobbered — which is
-#      exactly the bug you hit if these plugins load via tpm before the bar.
+# Host overlays are sourced after the custom status bar. Continuum injects
+# its save hook into status-right, so it needs the final bar in place.
 
-# Declared so `tpm`'s installer (which reads @plugin from a throwaway server that
-# sources this overlay — see setup.sh install_tmux_plugins) clones them.
+# setup.sh installs these plugins for hosts that source this file.
 set -g @plugin 'tmux-plugins/tmux-resurrect'
 set -g @plugin 'tmux-plugins/tmux-continuum'
 
@@ -33,10 +24,8 @@ set -g @resurrect-strategy-nvim 'session'
 set -g @continuum-restore 'on'
 set -g @continuum-save-interval '15'
 
-# Load the plugins now (tpm already passed). Guard on the file existing so a
-# fresh checkout before `prefix + I` / setup.sh just no-ops instead of erroring.
-# resurrect first — continuum depends on it.
+# TPM does not scan this nested include. Load resurrect first, then continuum.
 if-shell '[ -e ~/.config/tmux/plugins/tmux-resurrect/resurrect.tmux ]' \
-  "run-shell '~/.config/tmux/plugins/tmux-resurrect/resurrect.tmux'"
+  "run-shell '~/.config/tmux/plugins/tmux-resurrect/resurrect.tmux >/dev/null 2>&1'"
 if-shell '[ -e ~/.config/tmux/plugins/tmux-continuum/continuum.tmux ]' \
-  "run-shell '~/.config/tmux/plugins/tmux-continuum/continuum.tmux'"
+  "run-shell '~/.config/tmux/plugins/tmux-continuum/continuum.tmux >/dev/null 2>&1'"
