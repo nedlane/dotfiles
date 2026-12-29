@@ -1,95 +1,176 @@
 #!/usr/bin/env zsh
-# Unified tmux session switcher across the local machine + every reachable
-# Tailscale peer. Bound to `<prefix> w` in tmux (runs inside a display-popup).
-# Host-agnostic: the SAME script runs on the Mac and the WSL desktop.
-#
-#   local:   <name>  -> switch-client (same server, instant)
-#   <peer>:  <name>  -> open/attach a local "<peer>/<name>" proxy session that
-#                       SSHes into that peer's tmux session. The local (outer)
-#                       status bar is hidden for the proxy, so only the remote
-#                       machine's own status bar (colored by its host overlay)
-#                       remains visible — no stacked double bars.
-#
-# Local sessions are printed first. Peers are queried in parallel and stream in
-# as they respond. Selecting a session never waits for peer discovery.
+# Unified local and Tailscale session picker, opened by prefix+w.
 export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:$HOME/.local/bin:$PATH"
 setopt pipefail
 
-# Peers whose Tailscale SSH login user is not the local one. `av` (the race-car
-# Jetson) is a tagged device: the tailnet policy refuses `nedlane`, and the box
-# only has the vendor `nvidia` account. Everything else logs in as-is.
-typeset -A PEER_SSH_USER=(av nvidia)
+if [[ ${1:-} == --expire ]]; then
+  id=$2
+  cutoff=$3
+  [[ $id == \$<-> && $cutoff == <-> ]] || exit 1
+  tmux if-shell -F -t "$id" \
+    "#{&&:#{==:#{session_attached},0},#{<=:#{session_last_attached},$cutoff}}" \
+    "kill-session -t '$id'" 2>/dev/null || :
+  exit 0
+fi
 
-# Menu entries stay keyed on the bare peer name (`av: main`); only the SSH
-# target gets the user prefix.
+zmodload zsh/datetime
+zmodload zsh/stat
+
+readonly cache_dir="${XDG_CACHE_HOME:-$HOME/.cache}/tmux-switch"
+readonly cache_seconds=20
+readonly proxy_idle_seconds=120
+readonly switch_script=${0:A}
+client=${1:-}
+
+# Share the SSH handshake between discovery and a subsequent attachment.
+# Keep sockets private and leave room for OpenSSH's temporary socket suffix
+# within macOS's 104-byte Unix socket path limit.
+[[ -d $cache_dir ]] || (umask 077; mkdir -p -- "$cache_dir" 2>/dev/null)
+typeset -a ssh_options=(-o ConnectTimeout=5 -o ServerAliveInterval=15 -o ServerAliveCountMax=2)
+if [[ -O $cache_dir && ! -L $cache_dir && $cache_dir != *[^[:ascii:]]* && $cache_dir != *[[:space:]%\$]* ]] \
+  && zstat -A cache_mode +mode -- "$cache_dir" 2>/dev/null \
+  && (( !(cache_mode & 8#77) && ${#cache_dir} <= 40 )); then
+  ssh_options+=(-o ControlMaster=auto -o "ControlPath=$cache_dir/%C" -o ControlPersist=30)
+fi
+
+# The tagged race-car Jetson only accepts its vendor login.
+typeset -A peer_ssh_user=(av nvidia)
 ssh_target() {
-  local peer=$1 user=${PEER_SSH_USER[$1]}
-  [[ -n "$user" ]] && print -r -- "$user@$peer" || print -r -- "$peer"
+  local user=${peer_ssh_user[$1]}
+  print -r -- "${user:+$user@}$1"
 }
 
-switch_and_prune() {
-  local target=$1
+valid_peer() {
+  [[ $1 == [[:alnum:]]* && $1 != *[^[:alnum:].-]* && $1 != local ]]
+}
 
-  # Switch first so the proxy session being left becomes detached and can be
-  # removed immediately. The selected proxy, if any, is now attached and stays.
-  tmux switch-client -t "$target"
-  tmux list-sessions -F '#{session_attached}|#{session_name}' 2>/dev/null \
-    | while IFS='|' read -r attached session; do
-        [[ "$attached" == 0 ]] || continue
-        case "$session" in */*) tmux kill-session -t "$session" 2>/dev/null ;; esac
-      done
+# Take one local snapshot before starting fzf. The IDs also let us switch
+# directly to already connected proxies without a lookup or another SSH login.
+typeset -a local_entries proxy_entries
+typeset -A local_ids proxy_ids proxy_sessions
+session_rows=$(tmux list-sessions -F '#{session_id}|#{@tmux-switch-proxy}|#{session_name}' 2>/dev/null)
+for row in "${(@f)session_rows}"; do
+  id=${row%%|*}
+  rest=${row#*|}
+  name=${rest#*|}
+  [[ -n $name ]] || continue
+  if [[ $name != */* ]]; then
+    local_entries+=("local: $name")
+    local_ids[$name]=$id
+  else
+    proxy_sessions[$id]=1
+    if [[ ${rest%%|*} == 1 ]]; then
+      proxy_entries+=("${name%%/*}: ${name#*/}")
+      proxy_ids[$name]=$id
+    fi
+  fi
+done
+
+emit_peer_sessions() {
+  local peer=$1 rows=$2 name proxy
+  for name in "${(@f)rows}"; do
+    [[ -n $name && $name != */* ]] || continue
+    proxy="$peer/$name"
+    [[ -n ${proxy_ids[$proxy]} ]] || print -r -- "$peer: $name"
+  done
+}
+
+query_peer() {
+  local peer=$1 rows tmp
+  rows=$(timeout 6 tailscale ssh "$(ssh_target "$peer")" "${ssh_options[@]}" -n -o BatchMode=yes \
+    -- 'tmux list-sessions -F "#S" 2>/dev/null || :' 2>/dev/null) || return
+
+  # Replace each successful snapshot atomically. A failed connection leaves
+  # its previous timestamp intact, and an empty remote list is still a result.
+  if [[ -d $cache_dir ]]; then
+    tmp=$(mktemp "$cache_dir/.sessions.XXXXXXXX" 2>/dev/null) && {
+      if ! print -r -- "$rows" > "$tmp" || ! mv -f -- "$tmp" "$cache_dir/$peer"; then
+        rm -f -- "$tmp"
+      fi
+    }
+  fi
+  emit_peer_sessions "$peer" "$rows"
 }
 
 menu_entries() {
-  # Locals: drop proxy sessions (their names contain a '/').
-  tmux list-sessions -F '#S' 2>/dev/null | awk 'length && !/\// {print "local: " $0}'
+  local entry file peer mtime
+  local -A cached_peers
+  for entry in "$local_entries[@]" "$proxy_entries[@]"; do
+    print -r -- "$entry"
+  done
 
-  # Skip self, offline peers and Windows. Apply deadlines to both the status
-  # lookup and each SSH query, since these jobs may outlive a quick selection.
-  local peer
+  # Seed fzf before asking Tailscale for the peer list. Fresh snapshots replace
+  # live queries for their brief lifetime, so no duplicate or moving rows.
+  for file in "$cache_dir"/*(N.); do
+    peer=${file:t}
+    valid_peer "$peer" || continue
+    zstat -A mtime +mtime -- "$file" 2>/dev/null || continue
+    (( EPOCHSECONDS - mtime < cache_seconds )) || continue
+    cached_peers[$peer]=1
+    emit_peer_sessions "$peer" "$(<"$file")"
+  done
+
   timeout 6 tailscale status 2>/dev/null \
-    | awk 'NR>1 && $5!="offline" && $4!="windows" {print $2}' \
+    | awk 'NR>1 && $1 ~ /^[[:xdigit:].:]+$/ && $5!="offline" && $4!="windows" {print $2}' \
     | while IFS= read -r peer; do
-        (
-          # Skip the peer's proxy sessions to avoid proxying through a proxy.
-          timeout 6 tailscale ssh "$(ssh_target "$peer")" -o BatchMode=yes \
-            -- 'tmux list-sessions -F "#S"' 2>/dev/null \
-            | awk -v peer="$peer" 'length && !/\// {print peer ": " $0}'
-        ) &
+        valid_peer "$peer" && [[ -z ${cached_peers[$peer]} ]] || continue
+        query_peer "$peer" &
       done
   wait
 }
 
-# Process substitution lets fzf return on Enter or Escape while discovery is
-# still running. A producer | fzf pipeline would wait for both sides to exit.
+switch_to() {
+  local target=$1 origin="\$${TMUX##*,}" cleanup
+  local -a args=(switch-client)
+  [[ -z $client ]] || args+=(-c "$client")
+  args+=(-t "$target")
+  if [[ $origin != $target && $origin == \$<-> && -n ${proxy_sessions[$origin]} ]]; then
+    # Check on the server after the idle window. The expiry checks attachment
+    # at that point and leaves a proxy alone if someone has visited it again.
+    cleanup="${(q)switch_script} --expire ${(q)origin} $EPOCHSECONDS"
+    args+=(\; run-shell -b -d "$proxy_idle_seconds" "$cleanup")
+  fi
+  tmux "${args[@]}"
+}
+
+# Keep the producer outside fzf's command substitution. Enter or Escape can
+# finish even when peer discovery is still running.
 choice=$(
   fzf --no-sync --prompt='session> ' \
     --header='local = this machine   ·   others = Tailscale peers'
 ) < <(menu_entries) || exit 0
-[[ -z "$choice" ]] && exit 0
+[[ $choice == *': '* ]] || exit 0
+peer=${choice%%:*}
+name=${choice#*: }
+[[ -n $name ]] || exit 0
 
-tag=${choice%%:*}        # "local" or a peer hostname
-name=${choice#*: }       # everything after the first ": "
+if [[ $peer == local ]]; then
+  [[ -n ${local_ids[$name]} ]] && switch_to "${local_ids[$name]}"
+  exit
+fi
+valid_peer "$peer" || exit 0
 
-if [[ "$tag" == "local" ]]; then
-  switch_and_prune "$name"
+proxy="$peer/$name"
+id=${proxy_ids[$proxy]}
+if [[ -n $id ]] && switch_to "$id" 2>/dev/null; then
   exit 0
 fi
 
-# --- remote peer: open/attach the proxy session -----------------------------
-peer=$tag
-proxy="$peer/$name"
+# Use an exact attach: a cached session may have closed since discovery.
+# Quote both the command OpenSSH passes to the remote shell and its local
+# argument. A failed attach drops that peer's snapshot for the next picker.
 target=$(ssh_target "$peer")
+exact_name="=$name"
+remote_command="tmux attach-session -t ${(q)exact_name}"
+cache_file="$cache_dir/$peer"
+proxy_command="tailscale ssh ${(q)target} -t ${(j: :)${(@q)ssh_options}} -- ${(q)remote_command} || { rm -f -- ${(q)cache_file}; exit 1; }"
 
-if ! tmux has-session -t "$proxy" 2>/dev/null; then
-  # Session names originate on a remote peer. Quote them before constructing
-  # the proxy shell command so a malicious name cannot inject shell syntax.
-  tmux new-session -d -s "$proxy" \
-    "exec tailscale ssh ${(q)target} -t -- tmux new -A -s ${(q)name}"
+# A parallel picker may already have created the proxy. Reuse that session
+# if it exists. Hide the outer status bar so the peer's bar stays visible.
+if ! id=$(tmux new-session -dP -F '#{session_id}' -s "$proxy" "$proxy_command" \
+  \; set-option -t "$proxy" @tmux-switch-proxy 1 \
+  \; set-option -t "$proxy" status off 2>/dev/null); then
+  tmux has-session -t "=$proxy" 2>/dev/null || exit 1
+  id=$(tmux display-message -p -t "$proxy" '#{session_id}' 2>/dev/null) || exit 1
 fi
-# Hide THIS machine's (outer) status bar for the proxy session so only the
-# remote machine's own status bar is visible — no stacked double bars. The
-# remote's bar already carries its identity color via that host's tmux overlay.
-# Idempotent, so it also applies when reattaching to an existing proxy.
-tmux set-option -t "$proxy" status off 2>/dev/null
-switch_and_prune "$proxy"
+[[ $id == \$<-> ]] && switch_to "$id"

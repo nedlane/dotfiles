@@ -85,19 +85,23 @@ git config core.hooksPath scripts/hooks
 ## tmux Session Switcher
 
 Inside tmux, `<prefix> w` opens an fzf menu containing local sessions and
-sessions from reachable Tailscale peers. Local sessions appear immediately;
-peers are queried in parallel with a timeout.
+sessions from reachable Tailscale peers. Local sessions, connected proxies and
+remote lists cached within the last 20 seconds appear first. Other peers are
+queried in parallel with a timeout.
 
 - Selecting a local session switches to it directly.
-- Selecting a remote session creates a local proxy session over Tailscale SSH.
+- Selecting a remote session opens a local proxy over Tailscale SSH or
+  switches directly to an existing proxy. Discovery and attachment can
+  reuse the same SSH connection, which closes after 30 seconds of SSH idle.
 - The proxy's outer status bar is hidden, leaving the remote machine's colored
   status bar visible.
-- After every switch, detached proxy sessions are pruned immediately. The
-  selected remote proxy remains because it is attached.
+- When the switcher leaves a proxy, it keeps the connection open for two
+  minutes so you can switch back. Tmux closes it once the timer expires if
+  the proxy has stayed detached.
 - `<prefix> W` opens tmux's local-only session tree as a network-free fallback.
 
 Remote peers need Tailscale SSH, tmux, and a tailnet ACL that permits access.
-Windows peers and offline peers are excluded.
+Live discovery skips Windows and offline peers.
 
 ## Coding agents
 
