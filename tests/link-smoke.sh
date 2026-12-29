@@ -44,6 +44,8 @@ for host in "${hosts[@]}"; do
 
   case "$host" in
     mac)
+      assert_link "$home/.zshenv" "$ROOT/hosts/mac/zshenv"
+      assert_link "$home/.zprofile" "$ROOT/hosts/mac/zprofile"
       assert_link "$home/.gitconfig" "$ROOT/shared/git/gitconfig"
       assert_link "$home/.config/alacritty" "$ROOT/hosts/mac/alacritty"
       assert_link "$home/.local/bin/desk" "$ROOT/hosts/mac/bin/desk"
@@ -71,6 +73,13 @@ trap 'rm -rf "$home"' EXIT
 HOME="$home" XDG_CONFIG_HOME="$home/.config" DOTFILES_DIR="$ROOT" DOTFILES_PROFILE=full \
   "$ROOT/scripts/link.sh" minipc >/dev/null
 assert_link "$home/.gitconfig" "$ROOT/shared/git/gitconfig"
+
+printf 'local setup\n' > "$home/.zshenv"
+printf 'local login paths\n' > "$home/.zprofile"
+HOME="$home" XDG_CONFIG_HOME="$home/.config" DOTFILES_DIR="$ROOT" \
+  "$ROOT/scripts/link.sh" mac >/dev/null
+[[ ! -L "$home/.zshenv" && $(cat "$home/.zshenv") == 'local setup' ]] || fail "replaced a local .zshenv"
+[[ ! -L "$home/.zprofile" && $(cat "$home/.zprofile") == 'local login paths' ]] || fail "replaced a local .zprofile"
 
 if HOME="$home" XDG_CONFIG_HOME="$home/.config" DOTFILES_DIR="$ROOT" \
   "$ROOT/scripts/link.sh" definitely-not-a-host >/dev/null 2>&1; then

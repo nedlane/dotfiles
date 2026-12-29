@@ -8,7 +8,7 @@ else
   export EDITOR='nvim'
 fi
 
-export GPG_TTY=$(tty)
+[[ -n $TTY ]] && export GPG_TTY="$TTY"
 
 # Claude Code: trigger auto-compact at 50% of the context window instead of the
 # default ~95%. On a 1M-token model (Opus 4.8, Sonnet 4.6) that's a ~500K
@@ -22,10 +22,8 @@ export CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=50
 [[ -d "$HOME/.cargo/bin" ]] && export PATH="$HOME/.cargo/bin:$PATH"
 [[ -f "$HOME/.cargo/env" ]] && source "$HOME/.cargo/env"
 
-# nvm
-export NVM_DIR="$HOME/.nvm"
-[[ -s "$NVM_DIR/nvm.sh" ]] && source "$NVM_DIR/nvm.sh"
-[[ -s "$NVM_DIR/nvm.sh" ]] && nvm use --silent default >/dev/null
+# Keep Node on PATH and load NVM's functions when needed.
+source "$DOTFILES_DIR/shared/zsh/nvm.zsh"
 [[ -s "$NVM_DIR/bash_completion" ]] && source "$NVM_DIR/bash_completion"
 
 # luarocks

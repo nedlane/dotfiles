@@ -1,0 +1,4 @@
+# Runs for every Zsh, including scripts and commands launched over SSH.
+typeset -gU path
+[[ -r "$HOME/.cargo/env" ]] && source "$HOME/.cargo/env"
+source "${DOTFILES_DIR:-$HOME/dotfiles}/shared/zsh/nvm.zsh"

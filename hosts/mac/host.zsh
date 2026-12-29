@@ -3,6 +3,9 @@
 # laptop-only oh-my-zsh plugins
 plugins+=(macos brew battery)
 
+# Avoid GitHub requests during shell startup. Use `omz update` on demand.
+zstyle ':omz:update' mode disabled
+
 # Homebrew / macOS toolchain paths
 export PATH="/opt/X11/bin:$PATH"
 export OPENSSL_ROOT_DIR=/opt/homebrew/opt/openssl@3

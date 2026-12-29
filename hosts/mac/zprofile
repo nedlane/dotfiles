@@ -1,0 +1,10 @@
+# Login shell paths supplied by Homebrew, .NET and MacPorts.
+if [[ -x /opt/homebrew/bin/brew ]]; then
+  eval "$(/opt/homebrew/bin/brew shellenv zsh)"
+fi
+
+# macOS's path_helper and brew may put system Node ahead of the default.
+source "${DOTFILES_DIR:-$HOME/dotfiles}/shared/zsh/nvm.zsh"
+
+typeset -gU path
+path=(/opt/local/bin /opt/local/sbin "${path[@]}" "$HOME/.dotnet/tools")

@@ -63,6 +63,11 @@ To only refresh symlinks without installing anything:
 
 The linker records the selected host in `~/.config/dotfiles/host`. Managed targets are replaced directly without local backups.
 
+On macOS the linker installs the managed Zsh startup files when their paths
+are free. The shared shell setup puts the installed default Node on PATH.
+NVM loads when used, and NVM itself handles defaults such as custom or LTS
+aliases.
+
 For a full-profile machine, create the private Git identity include after the
 first link:
 

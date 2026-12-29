@@ -33,7 +33,9 @@ jobs:
 
       - name: Validate Zsh syntax
         run: |
-          zsh -n shared/bin/tmux-switch shared/zsh/*.zsh hosts/*/host.zsh hosts/mac/bin/*
+          for file in shared/bin/tmux-switch shared/p10k.zsh shared/zsh/zshrc shared/zsh/*.zsh hosts/*/host.zsh hosts/mac/bin/* hosts/mac/zprofile hosts/mac/zshenv; do
+            zsh -fn "$file"
+          done
 
       - name: Run ShellCheck
         run: |
@@ -59,6 +61,9 @@ jobs:
 
       - name: Smoke-test linker
         run: ./tests/link-smoke.sh
+
+      - name: Smoke-test Zsh Node startup
+        run: ./tests/zsh-nvm-smoke.sh
 
       - name: Smoke-test tmux switcher
         run: ./tests/tmux-switch-smoke.sh

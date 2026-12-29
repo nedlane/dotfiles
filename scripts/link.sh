@@ -118,6 +118,16 @@ fi
 
 # --- mac-only extras -------------------------------------------------------
 if [[ "$host" == mac ]]; then
+  for startup in zshenv zprofile; do
+    startup_target="$HOME/.$startup"
+    startup_source="$DIR/hosts/mac/$startup"
+    if [[ ! -e "$startup_target" && ! -L "$startup_target" ]] \
+      || [[ -L "$startup_target" && $(readlink "$startup_target") == "$startup_source" ]]; then
+      link_one "$startup_source" "$startup_target"
+    else
+      echo "skip (existing): .$startup"
+    fi
+  done
   link_one "$DIR/hosts/mac/alacritty" "$HOME/.config/alacritty"
   link_one "$DIR/hosts/mac/kitty" "$HOME/.config/kitty"
   # Tailscale desktop-access convenience commands (Mac client only).
