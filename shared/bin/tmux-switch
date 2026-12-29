@@ -10,9 +10,8 @@
 #                       machine's own status bar (colored by its host overlay)
 #                       remains visible — no stacked double bars.
 #
-# Local sessions are printed FIRST and piped straight into fzf, so they appear
-# instantly; each peer is queried in parallel and streams in as it responds, so
-# a slow or offline peer can never block the list.
+# Local sessions are printed first. Peers are queried in parallel and stream in
+# as they respond. Selecting a session never waits for peer discovery.
 export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:$HOME/.local/bin:$PATH"
 setopt pipefail
 
@@ -41,33 +40,32 @@ switch_and_prune() {
       done
 }
 
-# --- build the menu, streaming into fzf -------------------------------------
-# locals: drop proxy sessions (their names contain a '/').
-choice=$(
-  {
-    tmux list-sessions -F '#S' 2>/dev/null \
-      | grep -v '/' \
-      | sed '/^$/d; s/^/local: /'
+menu_entries() {
+  # Locals: drop proxy sessions (their names contain a '/').
+  tmux list-sessions -F '#S' 2>/dev/null | awk 'length && !/\// {print "local: " $0}'
 
-    # Online peers from `tailscale status`: skip self (line 1), offline rows
-    # (status is field 5), and Windows boxes (OS is field 4 — PowerShell, no
-    # tmux). Query each in parallel; each peer's block streams in when its SSH
-    # returns. `timeout` bounds a slow/offline peer.
-    tailscale status 2>/dev/null \
-      | awk 'NR>1 && $5!="offline" && $4!="windows" {print $2}' \
-      | while read -r peer; do
-          (
-            # drop the peer's own proxy sessions (names with '/') — they're
-            # routing artifacts and would build confusing re-proxy chains.
-            timeout 6 tailscale ssh "$(ssh_target "$peer")" \
-              -- 'tmux list-sessions -F "#S"' \
-              2>/dev/null | grep -v '/' | sed "/^$/d; s|^|$peer: |"
-          ) &
-        done
-    wait
-  } | fzf --prompt='session> ' \
-          --header='local = this machine   ·   others = Tailscale peers'
-) || exit 0
+  # Skip self, offline peers and Windows. Apply deadlines to both the status
+  # lookup and each SSH query, since these jobs may outlive a quick selection.
+  local peer
+  timeout 6 tailscale status 2>/dev/null \
+    | awk 'NR>1 && $5!="offline" && $4!="windows" {print $2}' \
+    | while IFS= read -r peer; do
+        (
+          # Skip the peer's proxy sessions to avoid proxying through a proxy.
+          timeout 6 tailscale ssh "$(ssh_target "$peer")" -o BatchMode=yes \
+            -- 'tmux list-sessions -F "#S"' 2>/dev/null \
+            | awk -v peer="$peer" 'length && !/\// {print peer ": " $0}'
+        ) &
+      done
+  wait
+}
+
+# Process substitution lets fzf return on Enter or Escape while discovery is
+# still running. A producer | fzf pipeline would wait for both sides to exit.
+choice=$(
+  fzf --no-sync --prompt='session> ' \
+    --header='local = this machine   ·   others = Tailscale peers'
+) < <(menu_entries) || exit 0
 [[ -z "$choice" ]] && exit 0
 
 tag=${choice%%:*}        # "local" or a peer hostname

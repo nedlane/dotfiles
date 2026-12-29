@@ -9,10 +9,11 @@ fail() {
 }
 
 run_case() {
-  local choice=$1 sessions=$2 log
+  local choice=$1 sessions=$2 slow_peer=${3:-no} log
   log="$(mktemp)"
 
-  SWITCH_LOG="$log" SWITCH_CHOICE="$choice" SWITCH_SESSIONS="$sessions" ROOT="$ROOT" zsh -c '
+  SWITCH_LOG="$log" SWITCH_CHOICE="$choice" SWITCH_SESSIONS="$sessions" \
+    SWITCH_SLOW_PEER="$slow_peer" ROOT="$ROOT" zsh -c '
     tmux() {
       print -r -- "tmux $*" >> "$SWITCH_LOG"
       if [[ "$1" == has-session ]]; then return 1; fi
@@ -21,9 +22,38 @@ run_case() {
         print -r -- "$SWITCH_SESSIONS"
       fi
     }
-    fzf() { cat >/dev/null; print -r -- "$SWITCH_CHOICE"; }
-    tailscale() { return 0; }
-    timeout() { return 0; }
+    fzf() {
+      if [[ $SWITCH_SLOW_PEER == yes ]]; then
+        local entry
+        IFS= read -r entry && [[ $entry == "$SWITCH_CHOICE" ]] || return 1
+        for attempt in {1..200}; do
+          grep -qx "peer lookup started" "$SWITCH_LOG" && break
+          sleep 0.01
+        done
+        grep -qx "peer lookup started" "$SWITCH_LOG" || return 1
+      else
+        cat >/dev/null
+      fi
+      print -r -- "$SWITCH_CHOICE"
+    }
+    tailscale() {
+      [[ $SWITCH_SLOW_PEER == yes ]] || return 0
+      case $1 in
+        status) printf "100.64.0.1 here user linux -\n100.64.0.2 slow user linux -\n" ;;
+        ssh)
+          print -r -- "peer lookup started" >> "$SWITCH_LOG"
+          for attempt in {1..200}; do
+            if grep -qx "tmux switch-client -t main" "$SWITCH_LOG"; then
+              print -r -- "switch ran during peer lookup" >> "$SWITCH_LOG"
+              return 0
+            fi
+            sleep 0.01
+          done
+          print -r -- "peer lookup finished before switch" >> "$SWITCH_LOG"
+          ;;
+      esac
+    }
+    timeout() { shift; "$@"; }
     source "$ROOT/shared/bin/tmux-switch"
   '
 
@@ -36,6 +66,15 @@ list_line="$(grep -nF 'tmux list-sessions -F #{session_attached}|#{session_name}
 kill_line="$(grep -n 'tmux kill-session -t desktop/work' "$log" | cut -d: -f1)"
 [[ "$switch_line" -lt "$list_line" && "$list_line" -lt "$kill_line" ]] \
   || fail "local switch did not prune after switching"
+rm -f "$log"
+
+# The slow lookup can finish early only after it sees switch-client run.
+log="$(run_case 'local: main' '1|main' yes)"
+for ((attempt = 0; attempt < 200; attempt++)); do
+  grep -qE 'switch ran during peer lookup|peer lookup finished before switch' "$log" && break
+  sleep 0.01
+done
+grep -qx 'switch ran during peer lookup' "$log" || fail "local switch waited for a slow peer"
 rm -f "$log"
 
 log="$(run_case 'desktop: work' $'0|pi/main\n1|desktop/work')"
