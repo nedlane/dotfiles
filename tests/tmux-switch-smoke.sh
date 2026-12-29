@@ -26,9 +26,13 @@ run_case() {
       esac
     }
     fzf() {
-      if [[ $SWITCH_MODE == slow ]]; then
+      if [[ $SWITCH_MODE == slow || $SWITCH_MODE == main ]]; then
         local entry
         IFS= read -r entry && [[ $entry == "local: main" ]] || return 1
+        if [[ $SWITCH_MODE == main ]]; then
+          IFS= read -r entry && [[ $entry == "desktop: main" ]] || return 1
+          IFS= read -r entry && [[ $entry == "desktop: recent" ]] || return 1
+        fi
         for attempt in {1..200}; do
           grep -qx "peer lookup started" "$SWITCH_LOG" && break
           sleep 0.01
@@ -46,16 +50,20 @@ run_case() {
           printf "100.64.0.1 here user linux -\n"
           case $SWITCH_MODE in
             slow) printf "100.64.0.2 slow user linux -\n" ;;
-            cached) printf "100.64.0.2 desktop user linux -\n" ;;
+            cached|aged|main)
+              printf "100.64.0.2 desktop user linux -\n100.64.0.3 pi user linux offline,\n"
+              ;;
             cold) printf "100.64.0.2 av user linux -\n" ;;
           esac
           ;;
         ssh)
           print -r -- "peer query $2" >> "$SWITCH_LOG"
-          if [[ $SWITCH_MODE == slow ]]; then
+          if [[ $SWITCH_MODE == slow || $SWITCH_MODE == main ]]; then
             print -r -- "peer lookup started" >> "$SWITCH_LOG"
+            local target=0
+            [[ $SWITCH_MODE == main ]] && target=3
             for attempt in {1..200}; do
-              if grep -Fxq "tmux switch-client -c /dev/pts/42 -t \$0" "$SWITCH_LOG"; then
+              if grep -Fxq "tmux switch-client -c /dev/pts/42 -t \$$target" "$SWITCH_LOG"; then
                 print -r -- "switch ran during peer lookup" >> "$SWITCH_LOG"
                 return 0
               fi
@@ -64,6 +72,8 @@ run_case() {
             print -r -- "peer lookup finished before switch" >> "$SWITCH_LOG"
           elif [[ $SWITCH_MODE == cold ]]; then
             printf "new work\nproxy/main\n"
+          elif [[ $SWITCH_MODE == aged ]]; then
+            printf "main\nrecent\nnewly opened\n"
           fi
           ;;
       esac
@@ -73,13 +83,28 @@ run_case() {
   '
 }
 
+assert_switched_during_lookup() {
+  local attempt
+  for ((attempt = 0; attempt < 200; attempt++)); do
+    grep -qE 'switch ran during peer lookup|peer lookup finished before switch' "$log" && break
+    sleep 0.01
+  done
+  grep -qx 'switch ran during peer lookup' "$log" || fail "switch waited for a slow peer"
+}
+
 # The slow lookup can finish early only after it sees switch-client run.
 run_case 'local: main' '$0||main' slow
-for ((attempt = 0; attempt < 200; attempt++)); do
-  grep -qE 'switch ran during peer lookup|peer lookup finished before switch' "$log" && break
-  sleep 0.01
-done
-grep -qx 'switch ran during peer lookup' "$log" || fail "local switch waited for a slow peer"
+assert_switched_during_lookup
+
+# The default session and its aged snapshot must arrive before its own SSH
+# query returns. The shortcut can start main without starting named sessions.
+aged_timestamp=$(TZ=UTC zsh -fc 'zmodload zsh/datetime; strftime "%Y%m%d%H%M.%S" $(( EPOCHSECONDS - 120 ))')
+mkdir -p "$fixture/main/tmux-switch"
+printf 'recent\n' > "$fixture/main/tmux-switch/desktop"
+TZ=UTC touch -t "$aged_timestamp" "$fixture/main/tmux-switch/desktop"
+run_case 'desktop: main' '$0||main' main
+assert_switched_during_lookup
+grep -Fq 'new-session\ -A\ -s\ main' "$log" || fail "default shortcut cannot start main"
 
 # A warm proxy is selectable from tmux itself. Leaving a different proxy
 # schedules cleanup rather than killing its connection on the switch path.
@@ -98,6 +123,16 @@ run_case 'local: main' $'$0||main\n$2|1|desktop/work' cached
 [[ $(grep -Fxc 'desktop: work' "$menu") == 1 ]] || fail "duplicate connected proxy"
 grep -Fxq 'desktop: other' "$menu" || fail "cached session missing"
 grep -q '^peer query desktop' "$log" && fail "refetched a fresh snapshot"
+
+# The refresh adds new sessions without repeating default or cached rows.
+mkdir -p "$fixture/aged/tmux-switch"
+printf 'main\nrecent\n' > "$fixture/aged/tmux-switch/desktop"
+TZ=UTC touch -t "$aged_timestamp" "$fixture/aged/tmux-switch/desktop"
+run_case 'local: main' '$0||main' aged
+[[ $(grep -Fxc 'desktop: main' "$menu") == 1 ]] || fail "duplicate default session"
+[[ $(grep -Fxc 'desktop: recent' "$menu") == 1 ]] || fail "duplicate cached session"
+grep -Fxq 'desktop: newly opened' "$menu" || fail "new session missing from refresh"
+grep -q '^pi:' "$menu" && fail "offline peer appeared in the menu"
 
 # Expired lists are replaced. The tagged peer uses its vendor login and
 # the remote command attaches to the exact session name, including spaces.

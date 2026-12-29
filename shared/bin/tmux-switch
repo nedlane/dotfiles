@@ -18,9 +18,14 @@ zmodload zsh/stat
 
 readonly cache_dir="${XDG_CACHE_HOME:-$HOME/.cache}/tmux-switch"
 readonly cache_seconds=20
+readonly cache_max_age_seconds=3600
 readonly proxy_idle_seconds=120
 readonly switch_script=${0:A}
 client=${1:-}
+
+# These personal machines use main as their entry point. They can offer it
+# from the local Tailscale peer list before opening any SSH connections.
+typeset -A main_peers=(desktop 1 dev1 1 mac 1 minipc 1 minipc2 1 pi 1)
 
 # Share the SSH handshake between discovery and a subsequent attachment.
 # Keep sockets private and leave room for OpenSSH's temporary socket suffix
@@ -71,7 +76,9 @@ emit_peer_sessions() {
   for name in "${(@f)rows}"; do
     [[ -n $name && $name != */* ]] || continue
     proxy="$peer/$name"
-    [[ -n ${proxy_ids[$proxy]} ]] || print -r -- "$peer: $name"
+    [[ -z ${proxy_ids[$proxy]} && -z ${shown_sessions[$proxy]} ]] || continue
+    shown_sessions[$proxy]=1
+    print -r -- "$peer: $name"
   done
 }
 
@@ -93,27 +100,29 @@ query_peer() {
 }
 
 menu_entries() {
-  local entry file peer mtime
-  local -A cached_peers
+  local entry file peer mtime age
+  local -A shown_sessions
   for entry in "$local_entries[@]" "$proxy_entries[@]"; do
     print -r -- "$entry"
   done
 
-  # Seed fzf before asking Tailscale for the peer list. Fresh snapshots replace
-  # live queries for their brief lifetime, so no duplicate or moving rows.
-  for file in "$cache_dir"/*(N.); do
-    peer=${file:t}
-    valid_peer "$peer" || continue
-    zstat -A mtime +mtime -- "$file" 2>/dev/null || continue
-    (( EPOCHSECONDS - mtime < cache_seconds )) || continue
-    cached_peers[$peer]=1
-    emit_peer_sessions "$peer" "$(<"$file")"
-  done
-
+  # Tailscale status is local. Show main and any recent snapshot for each
+  # online peer before SSH. Refresh older snapshots in the background.
   timeout 6 tailscale status 2>/dev/null \
-    | awk 'NR>1 && $1 ~ /^[[:xdigit:].:]+$/ && $5!="offline" && $4!="windows" {print $2}' \
+    | awk 'NR>1 && $1 ~ /^[[:xdigit:].:]+$/ && $5 !~ /^offline([,;]|$)/ && $4!="windows" {print $2}' \
     | while IFS= read -r peer; do
-        valid_peer "$peer" && [[ -z ${cached_peers[$peer]} ]] || continue
+        valid_peer "$peer" || continue
+        if [[ -n ${main_peers[$peer]} ]]; then
+          emit_peer_sessions "$peer" main
+        fi
+        file="$cache_dir/$peer"
+        if [[ -f $file && ! -L $file ]] && zstat -A mtime +mtime -- "$file" 2>/dev/null; then
+          age=$(( EPOCHSECONDS - mtime ))
+          if (( age >= 0 && age < cache_max_age_seconds )); then
+            emit_peer_sessions "$peer" "$(<"$file")"
+            (( age < cache_seconds )) && continue
+          fi
+        fi
         query_peer "$peer" &
       done
   wait
@@ -156,12 +165,17 @@ if [[ -n $id ]] && switch_to "$id" 2>/dev/null; then
   exit 0
 fi
 
-# Use an exact attach: a cached session may have closed since discovery.
+# Use an exact attach for named sessions, since a cached session may have
+# closed. The main shortcut starts the default session if needed.
 # Quote both the command OpenSSH passes to the remote shell and its local
 # argument. A failed attach drops that peer's snapshot for the next picker.
 target=$(ssh_target "$peer")
-exact_name="=$name"
-remote_command="tmux attach-session -t ${(q)exact_name}"
+if [[ $name == main && -n ${main_peers[$peer]} ]]; then
+  remote_command='tmux new-session -A -s main'
+else
+  exact_name="=$name"
+  remote_command="tmux attach-session -t ${(q)exact_name}"
+fi
 cache_file="$cache_dir/$peer"
 proxy_command="tailscale ssh ${(q)target} -t ${(j: :)${(@q)ssh_options}} -- ${(q)remote_command} || { rm -f -- ${(q)cache_file}; exit 1; }"
 
