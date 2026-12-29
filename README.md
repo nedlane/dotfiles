@@ -100,10 +100,11 @@ lists older than 20 seconds refresh in parallel.
   starts it if needed.
 - Selecting a remote session opens a local proxy over Tailscale SSH or
   switches directly to an existing proxy. Discovery and attachment can
-  reuse the same SSH connection, which closes after 30 seconds of SSH idle.
+  reuse the same SSH connection, which closes after 90 seconds of SSH idle.
+  A new connection displays its destination while SSH connects.
 - The proxy's outer status bar is hidden, leaving the remote machine's colored
   status bar visible.
-- When the switcher leaves a proxy, it keeps the connection open for two
+- When the switcher leaves a proxy, it keeps the connection open for five
   minutes so you can switch back. Tmux closes it once the timer expires if
   the proxy has stayed detached.
 - `<prefix> W` opens tmux's local-only session tree as a network-free fallback.

@@ -25,8 +25,11 @@ if [[ -d "$HOME/.opencode/bin" ]]; then
   export PATH="$HOME/.opencode/bin:$PATH"
 fi
 
-# Docker Desktop CLI completions
-fpath=("$HOME/.docker/completions" $fpath)
+# Homebrew exports FPATH from login shells. Deduplicate inherited entries
+# and let Oh My Zsh prepend its cache directory in the same place each time.
+typeset -gU fpath
+fpath=("$HOME/.docker/completions" /opt/homebrew/share/zsh/site-functions
+  "${(@)fpath:#${ZSH_CACHE_DIR:-$ZSH/cache}/completions}")
 
 # --- Tailscale desktop access (laptop only) ---
 # Day-to-day: press  C-Space w  inside local tmux to jump to any desktop session.

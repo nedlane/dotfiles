@@ -19,7 +19,7 @@ zmodload zsh/stat
 readonly cache_dir="${XDG_CACHE_HOME:-$HOME/.cache}/tmux-switch"
 readonly cache_seconds=20
 readonly cache_max_age_seconds=3600
-readonly proxy_idle_seconds=120
+readonly proxy_idle_seconds=300
 readonly switch_script=${0:A}
 client=${1:-}
 
@@ -35,7 +35,7 @@ typeset -a ssh_options=(-o ConnectTimeout=5 -o ServerAliveInterval=15 -o ServerA
 if [[ -O $cache_dir && ! -L $cache_dir && $cache_dir != *[^[:ascii:]]* && $cache_dir != *[[:space:]%\$]* ]] \
   && zstat -A cache_mode +mode -- "$cache_dir" 2>/dev/null \
   && (( !(cache_mode & 8#77) && ${#cache_dir} <= 40 )); then
-  ssh_options+=(-o ControlMaster=auto -o "ControlPath=$cache_dir/%C" -o ControlPersist=30)
+  ssh_options+=(-o ControlMaster=auto -o "ControlPath=$cache_dir/%C" -o ControlPersist=90)
 fi
 
 # The tagged race-car Jetson only accepts its vendor login.
@@ -177,11 +177,13 @@ else
   remote_command="tmux attach-session -t ${(q)exact_name}"
 fi
 cache_file="$cache_dir/$peer"
-proxy_command="tailscale ssh ${(q)target} -t ${(j: :)${(@q)ssh_options}} -- ${(q)remote_command} || { rm -f -- ${(q)cache_file}; exit 1; }"
+connecting="Connecting to $peer: $name…"
+[[ -t 2 ]] && print -r -u2 -- "$connecting"
+proxy_command="printf '%s\\n' ${(q)connecting}; tailscale ssh ${(q)target} -t ${(j: :)${(@q)ssh_options}} -- ${(q)remote_command} || { rm -f -- ${(q)cache_file}; exit 1; }"
 
 # A parallel picker may already have created the proxy. Reuse that session
 # if it exists. Hide the outer status bar so the peer's bar stays visible.
-if ! id=$(tmux new-session -dP -F '#{session_id}' -s "$proxy" "$proxy_command" \
+if ! id=$(tmux new-session -dP -F '#{session_id}' -s "$proxy" /usr/bin/env zsh -fc "$proxy_command" \
   \; set-option -t "$proxy" @tmux-switch-proxy 1 \
   \; set-option -t "$proxy" status off 2>/dev/null); then
   tmux has-session -t "=$proxy" 2>/dev/null || exit 1

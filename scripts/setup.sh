@@ -40,7 +40,7 @@ install_shell_tools() {
   hl_dir="$ZSH_CUSTOM/plugins/catppuccin_highlight"
   if [[ -d "$hl_dir" && ! -f "$hl_dir/catppuccin_highlight.plugin.zsh" ]]; then
     theme=
-    for candidate in "$hl_dir"/*mocha*.zsh; do
+    for candidate in "$hl_dir"/themes/*mocha*.zsh "$hl_dir"/*mocha*.zsh; do
       [[ -f "$candidate" ]] || continue
       theme="$candidate"
       break

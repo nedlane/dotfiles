@@ -109,7 +109,7 @@ grep -Fq 'new-session\ -A\ -s\ main' "$log" || fail "default shortcut cannot sta
 # A warm proxy is selectable from tmux itself. Leaving a different proxy
 # schedules cleanup rather than killing its connection on the switch path.
 run_case 'desktop: work' $'$0||main\n$1|1|pi/main\n$2|1|desktop/work' warm 1
-grep -Fq 'switch-client -c /dev/pts/42 -t $2 ; run-shell -b -d 120' "$log" \
+grep -Fq 'switch-client -c /dev/pts/42 -t $2 ; run-shell -b -d 300' "$log" \
   || fail "warm proxy did not switch directly and schedule cleanup"
 grep -Fq -- '/shared/bin/tmux-switch --expire \$1' "$log" \
   || fail "expiry did not use the switcher and outgoing proxy"
@@ -142,6 +142,8 @@ touch -t 200001010000 "$fixture/cold/tmux-switch/av"
 run_case 'av: new work' '$0||main' cold
 grep -Fxq 'peer query nvidia@av' "$log" || fail "remote query used the wrong login"
 grep -Fq 'tailscale ssh nvidia@av -t' "$log" || fail "proxy used the wrong login"
+grep -Fq '/usr/bin/env zsh -fc' "$log" || fail "proxy loaded shell startup files"
+grep -Fq 'Connecting\ to\ av' "$log" || fail "cold proxy did not show connection feedback"
 grep -Fq 'attach-session' "$log" || fail "proxy can recreate a session from a stale list"
 grep -Fxq 'tmux switch-client -c /dev/pts/42 -t $3' "$log" || fail "cold proxy did not switch"
 grep -Fxq 'new work' "$cache/av" || fail "fresh results were not cached"
