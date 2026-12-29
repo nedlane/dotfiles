@@ -92,6 +92,7 @@ jobs:
           test "$(tmux -S "$socket" show-options -gqv @host_label)" = dev1
           test "$(tmux -S "$socket" show-options -gqv @host_accent)" = '#cba6f7'
           tmux -S "$socket" show-options -gqv status-left | grep -Fq '#{@host_label}'
+          test "$(tmux -S "$socket" show-options -gqv @override_copy_command)" = "$home/.local/bin/tmux-yank-terminal"
 
   link-platforms:
     name: Linker (${{ matrix.os }})

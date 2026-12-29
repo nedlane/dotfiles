@@ -1,0 +1,8 @@
+#!/bin/sh
+# Transfer the pipe to the terminal without leaving an extra entry in tmux's
+# paste history. Copy mode and tmux-yank already save their own paste buffers.
+buffer="tmux-yank-clipboard-$$"
+status=0
+tmux load-buffer -w -b "$buffer" - || status=$?
+tmux delete-buffer -b "$buffer" 2>/dev/null || :
+exit "$status"
