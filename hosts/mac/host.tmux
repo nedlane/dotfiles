@@ -9,6 +9,12 @@ bind C-Space send-prefix
 set -g default-shell /opt/homebrew/bin/zsh
 set -g default-command /opt/homebrew/bin/zsh
 
+# A GUI-launched server can inherit only the macOS system PATH. Plugins and
+# clipboard helpers invoke tmux from the server environment.
+if-shell -F '#{==:#{m:*:/opt/homebrew/bin:*,:#{PATH}:},0}' {
+  set-environment -gF PATH "/opt/homebrew/bin:#{PATH}"
+}
+
 # Device identity consumed by the shared status bar (catppuccin blue).
 set -g @host_accent "#89b4fa"
 set -g @host_label " mac"
