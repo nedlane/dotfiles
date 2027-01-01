@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-hosts=(mac wsl-desktop minipc minipc2 pi)
+hosts=(mac wsl-desktop minipc minipc2 pi dev1)
 
 fail() {
   echo "link smoke test failed: $*" >&2
@@ -20,14 +20,26 @@ for host in "${hosts[@]}"; do
   trap 'rm -rf "${home:-}"' EXIT
 
   mkdir -p "$home/.config"
-  printf 'existing zshrc\n' > "$home/.zshrc"
+  printf '# existing Zsh config\n' > "$home/.zshrc"
+  printf '[[ $- == *i* ]] || return 0\nalias local_alias="echo local"\n' > "$home/.bashrc"
+  printf 'export LOCAL_LOGIN=1\n' > "$home/.profile"
+  if [[ $host == mac ]]; then
+    printf 'export MAC_LOGIN=1\n' > "$home/.bash_profile"
+  fi
   printf 'shadowing tmux config\n' > "$home/.tmux.conf"
 
   HOME="$home" XDG_CONFIG_HOME="$home/.config" DOTFILES_DIR="$ROOT" \
     "$ROOT/scripts/link.sh" "$host" > "$home/first-link.log"
 
-  assert_link "$home/.zshrc" "$ROOT/shared/zsh/zshrc"
-  assert_link "$home/.p10k.zsh" "$ROOT/shared/p10k.zsh"
+  grep -Fxq '# existing Zsh config' "$home/.zshrc" || fail "changed Zsh startup"
+  grep -Fxq 'alias local_alias="echo local"' "$home/.bashrc" || fail "lost local Bash settings"
+  HOME="$home" XDG_CONFIG_HOME="$home/.config" \
+    bash --noprofile --norc -c 'source "$HOME/.bashrc"; [[ -n $CARGO_TARGET_DIR ]]' \
+    || fail "$host Bash environment did not load for a remote command"
+  HOME="$home" XDG_CONFIG_HOME="$home/.config" DOTFILES_NO_TMUX=1 \
+    bash --noprofile --norc -ic 'source "$HOME/.bash_profile"; declare -F cl && alias local_alias' \
+    > "$home/bash.log" 2>&1 || fail "$host Bash startup did not load"
+
   assert_link "$home/.config/tmux/tmux.conf" "$ROOT/shared/tmux/tmux.conf"
   assert_link "$home/.config/nvim" "$ROOT/shared/nvim"
   assert_link "$home/.config/git/ignore" "$ROOT/shared/git/ignore"
@@ -44,12 +56,12 @@ for host in "${hosts[@]}"; do
 
   case "$host" in
     mac)
-      assert_link "$home/.zshenv" "$ROOT/hosts/mac/zshenv"
-      assert_link "$home/.zprofile" "$ROOT/hosts/mac/zprofile"
+      grep -Fxq 'export MAC_LOGIN=1' "$home/.bash_profile" || fail "lost Mac Bash profile"
       assert_link "$home/.gitconfig" "$ROOT/shared/git/gitconfig"
       assert_link "$home/.config/alacritty" "$ROOT/hosts/mac/alacritty"
       assert_link "$home/.local/bin/desk" "$ROOT/hosts/mac/bin/desk"
       assert_link "$home/.local/bin/desk-attach" "$ROOT/hosts/mac/bin/desk-attach"
+      assert_link "$home/.local/bin/kitty-tmux-main" "$ROOT/hosts/mac/bin/kitty-tmux-main"
       ;;
     wsl-desktop)
       assert_link "$home/.gitconfig" "$ROOT/shared/git/gitconfig"
@@ -63,6 +75,7 @@ for host in "${hosts[@]}"; do
   HOME="$home" XDG_CONFIG_HOME="$home/.config" DOTFILES_DIR="$ROOT" \
     "$ROOT/scripts/link.sh" "$host" > "$home/second-link.log"
   grep -q 'All links already in place' "$home/second-link.log" || fail "$host relink was not idempotent"
+  [[ $(grep -cF 'nedlane/dotfiles Bash startup' "$home/.bashrc") == 1 ]] || fail "duplicated Bash startup"
 
   rm -rf "$home"
   trap - EXIT
@@ -74,12 +87,20 @@ HOME="$home" XDG_CONFIG_HOME="$home/.config" DOTFILES_DIR="$ROOT" DOTFILES_PROFI
   "$ROOT/scripts/link.sh" minipc >/dev/null
 assert_link "$home/.gitconfig" "$ROOT/shared/git/gitconfig"
 
-printf 'local setup\n' > "$home/.zshenv"
-printf 'local login paths\n' > "$home/.zprofile"
+rm -- "$home/.bash_profile"
+printf 'export LOCAL_LOGIN=1\n' > "$home/.bash_login"
 HOME="$home" XDG_CONFIG_HOME="$home/.config" DOTFILES_DIR="$ROOT" \
   "$ROOT/scripts/link.sh" mac >/dev/null
-[[ ! -L "$home/.zshenv" && $(cat "$home/.zshenv") == 'local setup' ]] || fail "replaced a local .zshenv"
-[[ ! -L "$home/.zprofile" && $(cat "$home/.zprofile") == 'local login paths' ]] || fail "replaced a local .zprofile"
+[[ ! -e "$home/.bash_profile" ]] || fail "shadowed existing .bash_login"
+grep -Fxq 'export LOCAL_LOGIN=1' "$home/.bash_login" || fail "lost local login settings"
+grep -Fxq '# nedlane/dotfiles Bash login' "$home/.bash_login" || fail "missed .bash_login"
+
+av_home="$home/av"
+mkdir -p "$av_home"
+HOME="$av_home" XDG_CONFIG_HOME="$av_home/.config" DOTFILES_DIR="$ROOT" \
+  "$ROOT/scripts/link.sh" av >/dev/null
+assert_link "$av_home/.zshrc" "$ROOT/shared/zsh/zshrc"
+[[ ! -e "$av_home/.bashrc" ]] || fail "linked personal Bash settings on AV"
 
 if HOME="$home" XDG_CONFIG_HOME="$home/.config" DOTFILES_DIR="$ROOT" \
   "$ROOT/scripts/link.sh" definitely-not-a-host >/dev/null 2>&1; then

@@ -47,10 +47,10 @@ Explicitly select a host when detection is not sufficient:
 ./scripts/setup.sh minipc
 ```
 
-Homelab setup is per-user and requires `zsh`, `tmux`, `git`, and `curl` to
-already be installed. A C compiler (`cc`/`gcc`/`clang`) is recommended — the
+Homelab setup is per-user and requires `bash`, `tmux`, `git`, `curl`, and
+`zsh` for the tmux session switcher. A C compiler (`cc`/`gcc`/`clang`) is recommended — the
 nvim-treesitter rewrite compiles parsers with it; setup warns loudly if none is
-found. It installs Neovim, tree-sitter, ripgrep, fd, fzf, shell plugins, and TPM
+found. It installs Neovim, tree-sitter, ripgrep, fd, fzf, and TPM
 under the user's home directory, then enables a persistent `main` tmux session
 with a systemd user service.
 
@@ -63,10 +63,16 @@ To only refresh symlinks without installing anything:
 
 The linker records the selected host in `~/.config/dotfiles/host`. Managed targets are replaced directly without local backups.
 
-On macOS the linker installs the managed Zsh startup files when their paths
-are free. The shared shell setup puts the installed default Node on PATH.
-NVM loads when used, and NVM itself handles defaults such as custom or LTS
-aliases.
+On personal hosts the linker adds shared Bash startup to the existing
+`~/.bashrc` and login profile. Bash uses the selected host overlay, and NVM
+puts its configured default Node version on PATH. Linux uses `/bin/bash`;
+macOS uses `/opt/homebrew/bin/bash` from the setup script.
+
+After linking, use `chsh -s /bin/bash` on Linux or
+`chsh -s /opt/homebrew/bin/bash` on macOS to change your account's login
+shell. On macOS, add the Homebrew Bash path to `/etc/shells` first. Reload
+an existing tmux server with `tmux source-file ~/.config/tmux/tmux.conf` so
+new panes use Bash.
 
 For a full-profile machine, create the private Git identity include after the
 first link:
@@ -131,8 +137,9 @@ shared/
   nvim/                      lazy.nvim configuration
   systemd/user/              persistent homelab tmux service
   tmux/tmux.conf             shared tmux config and plugins
-  zsh/                       shared shell config, environment, and aliases
-  p10k.zsh                   shared Powerlevel10k prompt
+  bash/                      shared Bash startup and environment
+  aliases.sh                 shell aliases and functions
+  zsh/                       legacy Zsh startup
 hosts/
   mac/                       macOS shell, tmux, Alacritty, and helper commands
   wsl-desktop/               WSL2 shell and tmux overlay
@@ -147,7 +154,7 @@ scripts/
 
 ## Adding a Host
 
-1. Create `hosts/<name>/host.zsh` and `hosts/<name>/host.tmux`.
+1. Create `hosts/<name>/host.bash` and `hosts/<name>/host.tmux`.
 2. Add any hostname mapping needed by `scripts/lib/host.sh`.
 3. Run `./scripts/link.sh <name>`.
 

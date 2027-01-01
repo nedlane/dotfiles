@@ -1,4 +1,4 @@
-#!/bin/zsh
+#!/bin/bash
 # Attach (or create) ONE named tmux session on the desktop over Tailscale SSH.
 # Used by the unified switcher's "desktop:" proxy sessions, and usable directly:
 #   desk-attach claude

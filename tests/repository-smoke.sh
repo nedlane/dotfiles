@@ -15,12 +15,12 @@ done < <(find scripts tests shared/bin hosts/mac/bin \
   -name __pycache__ -prune -o \
   -type f \( -name '*.sh' -o -path 'shared/bin/*' -o -path 'hosts/mac/bin/*' \) -print | sort)
 
-if git ls-files | grep -Eq '(^|/)(\.ssh|\.config|\.gitconfig|\.zshrc)(/|$)'; then
+if git ls-files | grep -Eq '(^|/)(\.ssh|\.config|\.gitconfig|\.zshrc|\.bashrc|\.bash_profile)(/|$)'; then
   fail "tracked home-directory state found"
 fi
 
-for host in mac wsl-desktop minipc minipc2 pi; do
-  [[ -f "hosts/$host/host.zsh" ]] || fail "missing hosts/$host/host.zsh"
+for host in mac wsl-desktop minipc minipc2 pi dev1; do
+  [[ -f "hosts/$host/host.bash" ]] || fail "missing hosts/$host/host.bash"
   [[ -f "hosts/$host/host.tmux" ]] || fail "missing hosts/$host/host.tmux"
 done
 

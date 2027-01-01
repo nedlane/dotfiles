@@ -30,10 +30,13 @@ jobs:
         run: |
           find scripts tests -type f -name '*.sh' -print0 \
             | xargs -0 -n1 bash -n
+          for file in shared/aliases.sh shared/bash/* hosts/*/host.bash hosts/mac/bin/*; do
+            bash -n "$file"
+          done
 
       - name: Validate Zsh syntax
         run: |
-          for file in shared/bin/tmux-switch shared/p10k.zsh shared/zsh/zshrc shared/zsh/*.zsh hosts/*/host.zsh hosts/mac/bin/* hosts/mac/zprofile hosts/mac/zshenv; do
+          for file in shared/bin/tmux-switch shared/p10k.zsh shared/zsh/zshrc shared/zsh/*.zsh hosts/*/host.zsh hosts/mac/zprofile hosts/mac/zshenv; do
             zsh -fn "$file"
           done
 
@@ -89,6 +92,8 @@ jobs:
           printf '#!/bin/sh\nexec sleep 30\n' > "$home/.config/tmux/plugins/tpm/tpm"
           chmod +x "$home/.config/tmux/plugins/tpm/tpm"
           HOME="$home" timeout 8 tmux -S "$socket" -f "$home/.config/tmux/tmux.conf" new-session -d -s ci
+          test "$(tmux -S "$socket" show-options -gqv default-shell)" = /bin/bash
+          test -z "$(tmux -S "$socket" show-options -gqv default-command)"
           test "$(tmux -S "$socket" show-options -gqv @host_label)" = dev1
           test "$(tmux -S "$socket" show-options -gqv @host_accent)" = '#cba6f7'
           tmux -S "$socket" show-options -gqv status-left | grep -Fq '#{@host_label}'

@@ -1,0 +1,51 @@
+# Interactive Bash configuration, sourced after local ~/.bashrc settings.
+[[ $- == *i* ]] || return 0
+_dotfiles_bash_interactive=1
+source "${DOTFILES_DIR:-$HOME/dotfiles}/shared/bash/env.bash"
+
+# Interactive SSH and consoles enter the persistent tmux session.
+# Editor shells, existing panes and explicit verification shells stay bare.
+if [[ -n $DOTFILES_HOST && $DOTFILES_HOST != mac && -t 0 && -t 1 \
+      && -z ${TMUX:-}${VSCODE_INJECTION:-}${INSIDE_EMACS:-}${DOTFILES_NO_TMUX:-} \
+      && ${TERM_PROGRAM:-} != vscode ]] && command -v tmux >/dev/null; then
+  tmux attach -t main 2>/dev/null || tmux new -A -s main
+fi
+
+shopt -s histappend checkwinsize
+HISTCONTROL=ignoreboth
+HISTSIZE=10000
+HISTFILESIZE=20000
+if [[ -t 0 ]]; then
+  export GPG_TTY
+  GPG_TTY=$(tty)
+fi
+
+alias bashconfig="${EDITOR:-nvim} ~/.bashrc"
+alias sourcebash='source ~/.bashrc'
+source "$DOTFILES_DIR/shared/aliases.sh"
+
+if [[ $DOTFILES_HOST == mac ]]; then
+  for _dotfiles_completion in /opt/homebrew/etc/profile.d/bash_completion.sh /opt/homebrew/etc/bash_completion; do
+    [[ -r $_dotfiles_completion ]] || continue
+    source "$_dotfiles_completion"
+    break
+  done
+  unset _dotfiles_completion
+fi
+[[ ! -s "$NVM_DIR/bash_completion" ]] || source "$NVM_DIR/bash_completion"
+if command -v zoxide >/dev/null; then
+  eval "$(zoxide init bash)"
+fi
+if command -v fzf >/dev/null; then
+  # Older distro packages supply completion and bindings as separate scripts.
+  if _dotfiles_fzf=$(fzf --bash 2>/dev/null); then
+    eval "$_dotfiles_fzf"
+  else
+    for _dotfiles_fzf in /usr/share/doc/fzf/examples/{completion,key-bindings}.bash; do
+      [[ ! -r $_dotfiles_fzf ]] || source "$_dotfiles_fzf"
+    done
+  fi
+  unset _dotfiles_fzf
+fi
+
+PS1='\[\e[38;5;'${DOTFILES_ACCENT:-111}'m\]\h\[\e[0m\] \w\$ '

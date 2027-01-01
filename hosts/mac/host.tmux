@@ -5,9 +5,10 @@ unbind C-b
 set -g prefix C-Space
 bind C-Space send-prefix
 
-# Homebrew zsh — must be explicit since tmux freezes $SHELL at server-start time.
-set -g default-shell /opt/homebrew/bin/zsh
-set -g default-command /opt/homebrew/bin/zsh
+# Prefer the modern Bash installed by Homebrew.
+if-shell '[ -x /opt/homebrew/bin/bash ]' {
+  set -g default-shell /opt/homebrew/bin/bash
+}
 
 # A GUI-launched server can inherit only the macOS system PATH. Plugins and
 # clipboard helpers invoke tmux from the server environment.

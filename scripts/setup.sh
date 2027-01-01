@@ -23,31 +23,6 @@ clone() {
 }
 
 install_shell_tools() {
-  echo "== oh-my-zsh =="
-  export ZSH="${ZSH:-$HOME/.oh-my-zsh}"
-  if [[ ! -d "$ZSH" ]]; then
-    RUNZSH=no CHSH=no KEEP_ZSHRC=yes \
-      sh -c "$(curl -fsSL https://raw.githubusercontent.com/ohmyzsh/ohmyzsh/master/tools/install.sh)"
-  fi
-  ZSH_CUSTOM="${ZSH_CUSTOM:-$ZSH/custom}"
-
-  echo "== powerlevel10k + zsh plugins =="
-  clone https://github.com/romkatv/powerlevel10k              "$ZSH_CUSTOM/themes/powerlevel10k"
-  clone https://github.com/zsh-users/zsh-syntax-highlighting  "$ZSH_CUSTOM/plugins/zsh-syntax-highlighting"
-  clone https://github.com/catppuccin/zsh-syntax-highlighting "$ZSH_CUSTOM/plugins/catppuccin_highlight" || true
-
-  local candidate hl_dir theme
-  hl_dir="$ZSH_CUSTOM/plugins/catppuccin_highlight"
-  if [[ -d "$hl_dir" && ! -f "$hl_dir/catppuccin_highlight.plugin.zsh" ]]; then
-    theme=
-    for candidate in "$hl_dir"/themes/*mocha*.zsh "$hl_dir"/*mocha*.zsh; do
-      [[ -f "$candidate" ]] || continue
-      theme="$candidate"
-      break
-    done
-    [[ -n "$theme" ]] && printf 'source %q\n' "$theme" > "$hl_dir/catppuccin_highlight.plugin.zsh"
-  fi
-
   echo "== tmux tpm =="
   clone https://github.com/tmux-plugins/tpm "$HOME/.config/tmux/plugins/tpm"
 
@@ -95,7 +70,7 @@ setup_wsl() {
   sudo apt-get update -y
   # ripgrep backs Telescope live-grep; build-essential gives the C compiler the
   # nvim-treesitter rewrite needs to compile parsers via the tree-sitter CLI.
-  sudo apt-get install -y zsh tmux git curl fzf fd-find ripgrep build-essential
+  sudo apt-get install -y bash zsh tmux git curl fzf fd-find ripgrep build-essential
 
   mkdir -p "$HOME/.local/bin"
   if ! command -v fd >/dev/null && command -v fdfind >/dev/null; then
@@ -109,7 +84,7 @@ setup_wsl() {
 
 setup_homelab() {
   local bin
-  for bin in zsh tmux git curl; do
+  for bin in bash zsh tmux git curl; do
     command -v "$bin" >/dev/null || {
       echo "Missing required base package: $bin" >&2
       exit 1
@@ -128,7 +103,7 @@ install_local_binaries() {
   mkdir -p "$HOME/.local/bin"
 
   # nvim-treesitter (the rewrite) compiles parsers with the tree-sitter CLI,
-  # which shells out to a C compiler. nvim/tmux/zsh all work without one, but
+  # which shells out to a C compiler. nvim/tmux/Bash all work without one, but
   # :TSUpdate fails to build parsers — so warn loudly rather than degrade in
   # silence. Hosts without sudo can't fix this automatically; the WSL path
   # installs build-essential up front so the warning won't fire there.
@@ -239,7 +214,13 @@ fi
 
 echo
 echo "Done."
-if [[ "${SHELL:-}" != *zsh ]]; then
-  echo "Make zsh your login shell with:"
-  echo "    chsh -s \"\$(command -v zsh)\""
+if [[ "$host" != av && "${SHELL:-}" != */bash ]]; then
+  login_shell=/bin/bash
+  if [[ "$host" == mac && -x /opt/homebrew/bin/bash ]]; then
+    login_shell=/opt/homebrew/bin/bash
+  fi
+  echo "Set Bash as the login shell with chsh -s $login_shell."
+  if ! grep -Fxq "$login_shell" /etc/shells; then
+    echo "Add $login_shell to /etc/shells first."
+  fi
 fi

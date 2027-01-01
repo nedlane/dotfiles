@@ -57,9 +57,58 @@ link_one() {
   echo "linked    ${dst#"$HOME"/}"
 }
 
-# --- shell + tmux + editor (every host) ------------------------------------
-link_one "$DIR/shared/zsh/zshrc"      "$HOME/.zshrc"
-link_one "$DIR/shared/p10k.zsh"       "$HOME/.p10k.zsh"
+# Install managed sources around existing Bash settings. The first source
+# handles SSH commands before distro .bashrc files return early. Login shells
+# keep using the existing .profile or .bash_login when present.
+link_bash() {
+  local rc="$HOME/.bashrc" profile="$HOME/.bash_profile" staged source_path
+  local rc_marker='# nedlane/dotfiles Bash startup'
+  local profile_marker='# nedlane/dotfiles Bash login'
+
+  if ! grep -Fxq "$rc_marker" "$rc" 2>/dev/null; then
+    staged=$(mktemp)
+    {
+      printf '%s\n' "$rc_marker"
+      printf -v source_path '%q' "$DIR"
+      printf 'export DOTFILES_DIR=${DOTFILES_DIR:-%s}\n' "$source_path"
+      printf -v source_path '%q' "$DIR/shared/bash/env.bash"
+      printf 'if [[ $- != *i* ]]; then source %s; fi\n\n' "$source_path"
+      if [[ -r "$rc" ]]; then cat "$rc"; fi
+      printf -v source_path '%q' "$DIR/shared/bash/bashrc"
+      printf '\nsource %s\n' "$source_path"
+    } > "$staged"
+    cat "$staged" > "$rc"
+    rm -f -- "$staged"
+    changed=1
+    echo "updated   .bashrc"
+  fi
+
+  if [[ ! -e "$profile" && ! -L "$profile" && -r "$HOME/.bash_login" ]]; then
+    profile="$HOME/.bash_login"
+  fi
+  if ! grep -Fxq "$profile_marker" "$profile" 2>/dev/null; then
+    if [[ ! -e "$profile" && ! -L "$profile" ]]; then
+      printf '%s\n' 'if [[ -r "$HOME/.profile" ]]; then source "$HOME/.profile"; fi' > "$profile"
+    fi
+    {
+      printf '\n%s\n' "$profile_marker"
+      printf -v source_path '%q' "$DIR"
+      printf 'export DOTFILES_DIR=${DOTFILES_DIR:-%s}\n' "$source_path"
+      printf -v source_path '%q' "$DIR/shared/bash/login.bash"
+      printf 'source %s\n' "$source_path"
+    } >> "$profile"
+    changed=1
+    echo "updated   ${profile##*/}"
+  fi
+}
+
+# --- shell + tmux + editor -------------------------------------------------
+if [[ "$host" == av ]]; then
+  link_one "$DIR/shared/zsh/zshrc" "$HOME/.zshrc"
+  link_one "$DIR/shared/p10k.zsh" "$HOME/.p10k.zsh"
+else
+  link_bash
+fi
 link_one "$DIR/shared/tmux/tmux.conf" "$HOME/.config/tmux/tmux.conf"
 # Inert helper: only the always-on hosts' overlays `source-file` it (mac never
 # does), so linking it everywhere is harmless — it does nothing unless sourced.
@@ -94,7 +143,7 @@ else
 fi
 
 # --- host overlay ----------------------------------------------------------
-# host.zsh is sourced directly by ~/.zshrc via $DOTFILES_HOST (not symlinked).
+# Shell overlays are sourced directly using the host profile.
 link_one "$DIR/hosts/$host/host.tmux" "$CFG/host.tmux"
 [ -e "$DIR/hosts/$host/gitconfig" ] && link_one "$DIR/hosts/$host/gitconfig" "$CFG/gitconfig.host"
 
@@ -118,16 +167,6 @@ fi
 
 # --- mac-only extras -------------------------------------------------------
 if [[ "$host" == mac ]]; then
-  for startup in zshenv zprofile; do
-    startup_target="$HOME/.$startup"
-    startup_source="$DIR/hosts/mac/$startup"
-    if [[ ! -e "$startup_target" && ! -L "$startup_target" ]] \
-      || [[ -L "$startup_target" && $(readlink "$startup_target") == "$startup_source" ]]; then
-      link_one "$startup_source" "$startup_target"
-    else
-      echo "skip (existing): .$startup"
-    fi
-  done
   link_one "$DIR/hosts/mac/alacritty" "$HOME/.config/alacritty"
   link_one "$DIR/hosts/mac/kitty" "$HOME/.config/kitty"
   # Tailscale desktop-access convenience commands (Mac client only).
