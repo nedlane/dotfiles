@@ -70,7 +70,7 @@ link_bash() {
     {
       printf '%s\n' "$rc_marker"
       printf -v source_path '%q' "$DIR"
-      printf 'export DOTFILES_DIR=${DOTFILES_DIR:-%s}\n' "$source_path"
+      printf "export DOTFILES_DIR=\${DOTFILES_DIR:-%s}\n" "$source_path"
       printf -v source_path '%q' "$DIR/shared/bash/env.bash"
       printf 'if [[ $- != *i* ]]; then source %s; fi\n\n' "$source_path"
       if [[ -r "$rc" ]]; then cat "$rc"; fi
@@ -88,12 +88,14 @@ link_bash() {
   fi
   if ! grep -Fxq "$profile_marker" "$profile" 2>/dev/null; then
     if [[ ! -e "$profile" && ! -L "$profile" ]]; then
-      printf '%s\n' 'if [[ -r "$HOME/.profile" ]]; then source "$HOME/.profile"; fi' > "$profile"
+      cat > "$profile" <<'BASH'
+if [[ -r "$HOME/.profile" ]]; then source "$HOME/.profile"; fi
+BASH
     fi
     {
       printf '\n%s\n' "$profile_marker"
       printf -v source_path '%q' "$DIR"
-      printf 'export DOTFILES_DIR=${DOTFILES_DIR:-%s}\n' "$source_path"
+      printf "export DOTFILES_DIR=\${DOTFILES_DIR:-%s}\n" "$source_path"
       printf -v source_path '%q' "$DIR/shared/bash/login.bash"
       printf 'source %s\n' "$source_path"
     } >> "$profile"

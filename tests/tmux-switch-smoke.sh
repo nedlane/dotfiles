@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# tmux session IDs such as $0 are literal fixture data.
+# shellcheck disable=SC2016
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
